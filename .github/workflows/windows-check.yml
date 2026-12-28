@@ -1,4 +1,4 @@
-name: Check Windows Runner
+name: Check Windows Disk
 
 on:
   workflow_dispatch:
@@ -8,27 +8,22 @@ jobs:
     runs-on: windows-2025
 
     steps:
-      - name: Check Windows resources
+      - name: Test D drive
         shell: pwsh
         run: |
-          Write-Output "=== CPU ==="
-          $cpu = Get-CimInstance Win32_Processor
-          Write-Output "Processor: $($cpu.Name)"
-          Write-Output "Cores: $($cpu.NumberOfCores)"
-          Write-Output "Logical processors: $($cpu.NumberOfLogicalProcessors)"
+          Write-Output "=== D DRIVE TEST ==="
 
-          Write-Output "=== MEMORY ==="
-          $ram = Get-CimInstance Win32_ComputerSystem
-          Write-Output "Total RAM GB: $([math]::Round($ram.TotalPhysicalMemory / 1GB, 2))"
+          $testPath = "D:\brave-test"
+          New-Item -ItemType Directory -Path $testPath -Force | Out-Null
 
-          Write-Output "=== DISK ==="
-          $disks = Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3"
-          foreach ($disk in $disks) {
-            Write-Output "Drive: $($disk.DeviceID)"
-            Write-Output "Size GB: $([math]::Round($disk.Size / 1GB, 2))"
-            Write-Output "Free GB: $([math]::Round($disk.FreeSpace / 1GB, 2))"
-          }
+          "Disk test successful" | Set-Content "$testPath\test.txt"
 
-          Write-Output "=== SYSTEM ==="
-          Write-Output "OS: $((Get-CimInstance Win32_OperatingSystem).Caption)"
-          Write-Output "Version: $((Get-CimInstance Win32_OperatingSystem).Version)"
+          Get-Content "$testPath\test.txt"
+
+          $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='D:'"
+          Write-Output "Total GB: $([math]::Round($disk.Size / 1GB, 2))"
+          Write-Output "Free GB: $([math]::Round($disk.FreeSpace / 1GB, 2))"
+
+          Remove-Item $testPath -Recurse -Force
+
+          Write-Output "=== TEST COMPLETED ==="
