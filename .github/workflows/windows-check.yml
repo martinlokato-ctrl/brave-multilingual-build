@@ -1,29 +1,37 @@
-name: Check Windows Disk
+name: Check Build Tools
 
 on:
   workflow_dispatch:
 
 jobs:
   inspect:
-    runs-on: windows-2025
+    runs-on: windows-2022
 
     steps:
-      - name: Test D drive
+      - name: Inspect development tools
         shell: pwsh
         run: |
-          Write-Output "=== D DRIVE TEST ==="
+          Write-Output "=== VISUAL STUDIO ==="
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 
-          $testPath = "D:\brave-test"
-          New-Item -ItemType Directory -Path $testPath -Force | Out-Null
+          if (Test-Path $vswhere) {
+            & $vswhere -all -products * -property installationName
+            & $vswhere -all -products * -property installationPath
+          } else {
+            Write-Output "vswhere not found"
+          }
 
-          "Disk test successful" | Set-Content "$testPath\test.txt"
+          Write-Output "=== MSVC ==="
+          $msvc = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft Visual Studio" -Filter cl.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 3
+          $msvc | ForEach-Object { Write-Output $_.FullName }
 
-          Get-Content "$testPath\test.txt"
+          Write-Output "=== WINDOWS SDK ==="
+          Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" -ErrorAction SilentlyContinue | ForEach-Object { Write-Output $_.Name }
 
-          $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='D:'"
-          Write-Output "Total GB: $([math]::Round($disk.Size / 1GB, 2))"
-          Write-Output "Free GB: $([math]::Round($disk.FreeSpace / 1GB, 2))"
+          Write-Output "=== GIT ==="
+          git --version
 
-          Remove-Item $testPath -Recurse -Force
-
-          Write-Output "=== TEST COMPLETED ==="
+          Write-Output "=== DISK ==="
+          Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | ForEach-Object {
+            Write-Output "$($_.DeviceID) Free GB: $([math]::Round($_.FreeSpace / 1GB,2))"
+          }
