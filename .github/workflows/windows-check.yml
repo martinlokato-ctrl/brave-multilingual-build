@@ -1,4 +1,4 @@
-name: Check Build Tools
+name: Check C++ Compiler
 
 on:
   workflow_dispatch:
@@ -6,32 +6,27 @@ on:
 jobs:
   inspect:
     runs-on: windows-2022
-
     steps:
-      - name: Inspect development tools
+      - name: Locate C++ compiler
         shell: pwsh
         run: |
-          Write-Output "=== VISUAL STUDIO ==="
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = "C:\Program Files\Microsoft Visual Studio\2022\Enterprise"
 
-          if (Test-Path $vswhere) {
-            & $vswhere -all -products * -property installationName
-            & $vswhere -all -products * -property installationPath
-          } else {
-            Write-Output "vswhere not found"
-          }
+          Write-Output "=== VC TOOLS ==="
+          Test-Path "$vs\VC\Tools\MSVC"
 
-          Write-Output "=== MSVC ==="
-          $msvc = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft Visual Studio" -Filter cl.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 3
-          $msvc | ForEach-Object { Write-Output $_.FullName }
+          Write-Output "=== COMPILER ==="
+          Get-ChildItem "$vs\VC\Tools\MSVC" -Filter cl.exe -Recurse -ErrorAction SilentlyContinue |
+            ForEach-Object { Write-Output $_.FullName }
 
-          Write-Output "=== WINDOWS SDK ==="
-          Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" -ErrorAction SilentlyContinue | ForEach-Object { Write-Output $_.Name }
+          Write-Output "=== BUILD TOOLS ==="
+          Test-Path "$vs\VC\Auxiliary\Build\vcvars64.bat"
 
-          Write-Output "=== GIT ==="
-          git --version
+          Write-Output "=== CMAKE ==="
+          cmake --version
 
-          Write-Output "=== DISK ==="
-          Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | ForEach-Object {
-            Write-Output "$($_.DeviceID) Free GB: $([math]::Round($_.FreeSpace / 1GB,2))"
-          }
+          Write-Output "=== PYTHON ==="
+          python --version
+
+          Write-Output "=== NINJA ==="
+          ninja --version
