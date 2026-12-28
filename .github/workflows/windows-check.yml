@@ -1,4 +1,4 @@
-name: Check C++ Compiler
+name: Final Build Check
 
 on:
   workflow_dispatch:
@@ -6,27 +6,38 @@ on:
 jobs:
   inspect:
     runs-on: windows-2022
+
     steps:
-      - name: Locate C++ compiler
+      - name: Test build environment
         shell: pwsh
         run: |
-          $vs = "C:\Program Files\Microsoft Visual Studio\2022\Enterprise"
+          Write-Output "=== C++ COMPILATION ==="
 
-          Write-Output "=== VC TOOLS ==="
-          Test-Path "$vs\VC\Tools\MSVC"
+          $vs = "$env:ProgramFiles\Microsoft Visual Studio\2022\Enterprise"
+          $dev = "$vs\Common7\Tools\VsDevCmd.bat"
 
-          Write-Output "=== COMPILER ==="
-          Get-ChildItem "$vs\VC\Tools\MSVC" -Filter cl.exe -Recurse -ErrorAction SilentlyContinue |
-            ForEach-Object { Write-Output $_.FullName }
+          Set-Content "$env:TEMP\hello.cpp" 'int main() { return 0; }'
 
-          Write-Output "=== BUILD TOOLS ==="
-          Test-Path "$vs\VC\Auxiliary\Build\vcvars64.bat"
+          cmd /c "`"$dev`" -arch=x64 -host_arch=x64 && cl /nologo `"$env:TEMP\hello.cpp`" /Fe:`"$env:TEMP\hello.exe`""
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "C++ compilation failed"
+          }
+
+          & "$env:TEMP\hello.exe"
+          Write-Output "C++ compilation successful"
+
+          Write-Output "=== NODE ==="
+          node --version
+
+          Write-Output "=== NPM ==="
+          npm --version
+
+          Write-Output "=== PNPM ==="
+          pnpm --version
+
+          Write-Output "=== GIT ==="
+          git --version
 
           Write-Output "=== CMAKE ==="
           cmake --version
-
-          Write-Output "=== PYTHON ==="
-          python --version
-
-          Write-Output "=== NINJA ==="
-          ninja --version
