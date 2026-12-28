@@ -1,0 +1,20 @@
+name: Check Cloud Runner
+
+on:
+  workflow_dispatch:
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Check system resources
+        run: |
+          echo "=== CPU ==="
+          lscpu
+          echo "=== MEMORY ==="
+          free -h
+          echo "=== DISK ==="
+          df -h
+          echo "=== SYSTEM ==="
+          uname -a
