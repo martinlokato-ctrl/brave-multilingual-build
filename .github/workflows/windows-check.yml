@@ -11,14 +11,24 @@ jobs:
       - name: Check Windows resources
         shell: pwsh
         run: |
-          Write-Host "=== CPU ==="
-          Get-CimInstance Win32_Processor | Select-Object Name, NumberOfCores, NumberOfLogicalProcessors
+          Write-Output "=== CPU ==="
+          $cpu = Get-CimInstance Win32_Processor
+          Write-Output "Processor: $($cpu.Name)"
+          Write-Output "Cores: $($cpu.NumberOfCores)"
+          Write-Output "Logical processors: $($cpu.NumberOfLogicalProcessors)"
 
-          Write-Host "=== MEMORY ==="
-          Get-CimInstance Win32_ComputerSystem | Select-Object @{Name="TotalRAM_GB";Expression={[math]::Round($_.TotalPhysicalMemory / 1GB, 2)}}
+          Write-Output "=== MEMORY ==="
+          $ram = Get-CimInstance Win32_ComputerSystem
+          Write-Output "Total RAM GB: $([math]::Round($ram.TotalPhysicalMemory / 1GB, 2))"
 
-          Write-Host "=== DISK ==="
-          Get-PSDrive -PSProvider FileSystem | Select-Object Name, @{Name="Free_GB";Expression={[math]::Round($_.Free / 1GB, 2)}}, @{Name="Used_GB";Expression={[math]::Round($_.Used / 1GB, 2)}}
+          Write-Output "=== DISK ==="
+          $disks = Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3"
+          foreach ($disk in $disks) {
+            Write-Output "Drive: $($disk.DeviceID)"
+            Write-Output "Size GB: $([math]::Round($disk.Size / 1GB, 2))"
+            Write-Output "Free GB: $([math]::Round($disk.FreeSpace / 1GB, 2))"
+          }
 
-          Write-Host "=== SYSTEM ==="
-          Get-ComputerInfo | Select-Object WindowsProductName, WindowsVersion, OsBuildNumber
+          Write-Output "=== SYSTEM ==="
+          Write-Output "OS: $((Get-CimInstance Win32_OperatingSystem).Caption)"
+          Write-Output "Version: $((Get-CimInstance Win32_OperatingSystem).Version)"
