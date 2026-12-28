@@ -1,34 +1,51 @@
-name: Measure Build Storage
+name: Test Build Storage
 
 on:
   workflow_dispatch:
 
 jobs:
-  inspect:
+  storage-test:
     runs-on: windows-2022
 
     steps:
-      - name: Measure available storage
+      - name: Test 10 GB real storage
         shell: pwsh
         run: |
-          Write-Output "=== INITIAL STORAGE ==="
-          Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" |
+          $path = "D:\brave-storage-test"
+          New-Item -ItemType Directory -Path $path -Force | Out-Null
+
+          Write-Output "=== BEFORE ==="
+          Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='D:'" |
             ForEach-Object {
-              Write-Output "$($_.DeviceID) Total: $([math]::Round($_.Size/1GB,2)) GB"
               Write-Output "Free: $([math]::Round($_.FreeSpace/1GB,2)) GB"
             }
 
-          Write-Output "=== WORKSPACE ==="
-          Write-Output "Workspace: $env:GITHUB_WORKSPACE"
-          Write-Output "Temp: $env:RUNNER_TEMP"
+          Write-Output "=== WRITING 10 GB ==="
+          $file = "$path\test.bin"
+          $buffer = New-Object byte[] (1MB)
+          $stream = [System.IO.File]::OpenWrite($file)
 
-          Write-Output "=== DISK D ==="
-          New-Item -ItemType Directory -Path "D:\brave-workspace" -Force | Out-Null
-          "Storage test" | Set-Content "D:\brave-workspace\test.txt"
-          Get-Content "D:\brave-workspace\test.txt"
-
-          Write-Output "=== FINAL STORAGE ==="
-          Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" |
-            ForEach-Object {
-              Write-Output "$($_.DeviceID) Free: $([math]::Round($_.FreeSpace/1GB,2)) GB"
+          try {
+            for ($i = 0; $i -lt 10240; $i++) {
+              $stream.Write($buffer, 0, $buffer.Length)
+              if ($i % 1024 -eq 0) {
+                Write-Output "Written: $([math]::Round(($i+1)/1024,1)) GB"
+              }
             }
+          }
+          finally {
+            $stream.Dispose()
+          }
+
+          Write-Output "=== VERIFY ==="
+          Get-Item $file | Select-Object Name, Length
+
+          Remove-Item $path -Recurse -Force
+
+          Write-Output "=== AFTER CLEANUP ==="
+          Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='D:'" |
+            ForEach-Object {
+              Write-Output "Free: $([math]::Round($_.FreeSpace/1GB,2)) GB"
+            }
+
+          Write-Output "TEST COMPLETED"
