@@ -17,7 +17,10 @@ jobs:
       - name: Install pnpm
         shell: pwsh
         run: |
-          npm install --global --allow-scripts=pnpm@latest
+          npm install --global pnpm@12.31.0 --allow-scripts=pnpm
+          if ($LASTEXITCODE -ne 0) {
+            throw "pnpm installation failed"
+          }
           node --version
           pnpm --version
 
