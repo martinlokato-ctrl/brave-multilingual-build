@@ -1,5 +1,5 @@
 
-name: Inspect Chromium Revision
+name: Inspect Multilingual Speech
 
 on:
   workflow_dispatch:
@@ -9,41 +9,28 @@ jobs:
     runs-on: windows-2022
 
     steps:
-      - name: Install Node 26
-        uses: actions/setup-node@v4
-        with:
-          node-version: 26
-
       - name: Clone Brave Core
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path "D:\brave-project\src" -Force | Out-Null
           git clone --depth 1 https://github.com/brave/brave-core.git D:\brave-project\src\brave
 
-      - name: Inspect Chromium configuration
+      - name: Inspect speech support
         shell: pwsh
         run: |
           Set-Location D:\brave-project\src\brave
 
-          Write-Output "=== CHROMIUM VERSION ==="
-          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
-          $pkg.config.projects.chrome | ConvertTo-Json -Depth 10
-
-          Write-Output "=== BUILD DIRECTORY ==="
-          if (Test-Path "build") {
-            Get-ChildItem "build" -Directory -Recurse |
-              Select-Object -First 50 FullName
+          Write-Output "=== MULTILINGUAL SPEECH SEARCH ==="
+          git grep -n -i -E "brave-on-device-speech-multilingual|BraveOnDeviceSpeechMultilingual|multilingual.*speech|speech.*multilingual" -- . 
+          if ($LASTEXITCODE -gt 1) {
+            Write-Output "Search returned an error."
           }
 
-          Write-Output "=== SEARCH SYNC CONFIGURATION ==="
-          Get-ChildItem -Path "build" -Recurse -File -Include *.ts,*.js |
-            Select-String -Pattern "syncChromium|no-history|chromium_revision|projects.chrome" |
-            Select-Object -First 60 Path,LineNumber,Line
+          Write-Output "=== SYNC SCRIPT ==="
+          Get-Content "build\commands\scripts\sync.ts" |
+            Select-String -Pattern "no-history|syncChromium|depotTools|runhooks|init" -Context 3,5
 
-          Write-Output "=== STORAGE ==="
-          Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='D:'" |
-            ForEach-Object {
-              Write-Output "D: libres: $([math]::Round($_.FreeSpace/1GB,2)) GB"
-            }
+          Write-Output "=== PACKAGE SCRIPTS ==="
+          node -e "const p=require('./package.json'); console.log(JSON.stringify(p.scripts,null,2))"
 
-          Write-Output "=== INSPECTION COMPLETED ==="
+          Write-Output "=== INSPECTION COMPLETE ==="
