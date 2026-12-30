@@ -25,20 +25,25 @@ jobs:
         run: |
           Set-Location D:\brave-project\src\brave
 
-          Write-Output "=== PACKAGE CONFIGURATION ==="
-          node -e "const p=require('./package.json'); console.log(JSON.stringify(p.config,null,2))"
+          Write-Output "=== CHROMIUM VERSION ==="
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          $pkg.config.projects.chrome | ConvertTo-Json -Depth 10
 
-          Write-Output "=== CHROMIUM REFERENCES ==="
-          Select-String -Path "build\lib\config.ts","build\lib\syncUtils.ts","package.json" -Pattern "chromium|chrome|syncChromium|no-history" -Context 2,3
+          Write-Output "=== BUILD DIRECTORY ==="
+          if (Test-Path "build") {
+            Get-ChildItem "build" -Directory -Recurse |
+              Select-Object -First 50 FullName
+          }
 
-          Write-Output "=== WINDOWS BUILD REQUIREMENTS ==="
-          Write-Output "Node: $((node --version))"
-          Write-Output "Architecture: $env:PROCESSOR_ARCHITECTURE"
+          Write-Output "=== SEARCH SYNC CONFIGURATION ==="
+          Get-ChildItem -Path "build" -Recurse -File -Include *.ts,*.js |
+            Select-String -Pattern "syncChromium|no-history|chromium_revision|projects.chrome" |
+            Select-Object -First 60 Path,LineNumber,Line
 
-          Write-Output "=== AVAILABLE STORAGE ==="
+          Write-Output "=== STORAGE ==="
           Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='D:'" |
             ForEach-Object {
-              Write-Output "Free: $([math]::Round($_.FreeSpace/1GB,2)) GB"
+              Write-Output "D: libres: $([math]::Round($_.FreeSpace/1GB,2)) GB"
             }
 
-          Write-Output "INSPECTION COMPLETED"
+          Write-Output "=== INSPECTION COMPLETED ==="
