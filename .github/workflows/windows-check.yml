@@ -1,36 +1,84 @@
 
-name: Inspect Multilingual Speech
+name: Sync Brave Chromium Windows
 
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  inspect:
+  sync:
     runs-on: windows-2022
+    timeout-minutes: 360
 
     steps:
-      - name: Clone Brave Core
+      - name: Prepare Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.1'
+
+      - name: Install pnpm
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Path "D:\brave-project\src" -Force | Out-Null
+          npm install --global pnpm@12.31.0 --allow-scripts=pnpm
+          node --version
+          pnpm --version
+
+      - name: Prepare workspace
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force D:\brave-project\src | Out-Null
           git clone --depth 1 https://github.com/brave/brave-core.git D:\brave-project\src\brave
-
-      - name: Inspect speech support
-        shell: pwsh
-        run: |
-          Set-Location D:\brave-project\src\brave
-
-          Write-Output "=== MULTILINGUAL SPEECH SEARCH ==="
-          git grep -n -i -E "brave-on-device-speech-multilingual|BraveOnDeviceSpeechMultilingual|multilingual.*speech|speech.*multilingual" -- . 
-          if ($LASTEXITCODE -gt 1) {
-            Write-Output "Search returned an error."
+          if ($LASTEXITCODE -ne 0) {
+            throw "No se pudo descargar Brave Core"
           }
 
-          Write-Output "=== SYNC SCRIPT ==="
-          Get-Content "build\commands\scripts\sync.ts" |
-            Select-String -Pattern "no-history|syncChromium|depotTools|runhooks|init" -Context 3,5
+      - name: Sync Chromium and Brave
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Start-Transcript -Path D:\sync-brave.log -Force
 
-          Write-Output "=== PACKAGE SCRIPTS ==="
-          node -e "const p=require('./package.json'); console.log(JSON.stringify(p.scripts,null,2))"
+          try {
+            Set-Location D:\brave-project\src\brave
 
-          Write-Output "=== INSPECTION COMPLETE ==="
+            $env:DEPOT_TOOLS_WIN_TOOLCHAIN = "0"
+
+            Write-Host "===== BRAVE VERSION ====="
+            node -p "require('./package.json').version"
+
+            Write-Host "===== CHROMIUM REVISION ====="
+            node -e "const p=require('./package.json'); console.log(p.config.chromium_version || p.chromium_version || JSON.stringify(p.config))"
+
+            Write-Host "===== INITIAL DISK SPACE ====="
+            Get-PSDrive D
+
+            Write-Host "===== INSTALL DEPENDENCIES ====="
+            pnpm install --frozen-lockfile --yes
+            if ($LASTEXITCODE -ne 0) {
+              throw "Falló la instalación de dependencias"
+            }
+
+            Write-Host "===== DOWNLOAD CHROMIUM AND APPLY BRAVE PATCHES ====="
+            node ./build/commands/scripts/sync.ts --init --no-history
+            if ($LASTEXITCODE -ne 0) {
+              throw "Falló la sincronización de Chromium y Brave"
+            }
+
+            Write-Host "===== FINAL DISK SPACE ====="
+            Get-PSDrive D
+
+            Write-Host "===== SYNC COMPLETED SUCCESSFULLY ====="
+          }
+          finally {
+            Stop-Transcript
+          }
+
+      - name: Save synchronization log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: brave-windows-sync-log
+          path: D:\sync-brave.log
+          if-no-files-found: warn
