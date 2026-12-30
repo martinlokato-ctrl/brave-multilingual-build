@@ -29,7 +29,9 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force D:\brave-project\src | Out-Null
+
           git clone --depth 1 https://github.com/brave/brave-core.git D:\brave-project\src\brave
+
           if ($LASTEXITCODE -ne 0) {
             throw "No se pudo descargar Brave Core"
           }
@@ -49,21 +51,65 @@ jobs:
             node -p "require('./package.json').version"
 
             Write-Host "===== CHROMIUM REVISION ====="
-            node -e "const p=require('./package.json'); console.log(p.config.chromium_version || p.chromium_version || JSON.stringify(p.config))"
+            node -e "const p=require('./package.json'); console.log(JSON.stringify(p.config.projects.chrome,null,2))"
 
             Write-Host "===== INITIAL DISK SPACE ====="
             Get-PSDrive D
 
             Write-Host "===== INSTALL DEPENDENCIES ====="
             pnpm install --frozen-lockfile --yes
+
             if ($LASTEXITCODE -ne 0) {
               throw "Falló la instalación de dependencias"
             }
 
-            Write-Host "===== DOWNLOAD CHROMIUM AND APPLY BRAVE PATCHES ====="
-            node ./build/commands/scripts/sync.ts --init --no-history
+            Write-Host "===== DOWNLOAD CHROMIUM ====="
+            node ./build/commands/scripts/sync.ts --init --no-history --nohooks
+
             if ($LASTEXITCODE -ne 0) {
-              throw "Falló la sincronización de Chromium y Brave"
+              throw "Falló la descarga y sincronización de Chromium"
+            }
+
+            Write-Host "===== FIX BRAVE REPOSITORIES CONFIG ====="
+
+            $repoCfg = "D:\brave-project\src\brave\patches\.repositories.cfg"
+
+            if (!(Test-Path $repoCfg)) {
+              throw "No se encontró patches\.repositories.cfg"
+            }
+
+            Write-Host "===== ORIGINAL CONFIG ====="
+            Get-Content $repoCfg
+
+            $lines = Get-Content $repoCfg
+
+            $validLines = @(
+              $lines | Where-Object {
+                $line = $_.Trim()
+                $line -ne "" -and -not $line.StartsWith("#")
+              }
+            )
+
+            foreach ($line in $validLines) {
+              if (!$line.StartsWith("//")) {
+                throw "Ruta de repositorio inválida: $line"
+              }
+            }
+
+            [System.IO.File]::WriteAllLines(
+              $repoCfg,
+              [string[]]$validLines,
+              [System.Text.UTF8Encoding]::new($false)
+            )
+
+            Write-Host "===== CLEANED CONFIG ====="
+            Get-Content $repoCfg
+
+            Write-Host "===== APPLY BRAVE PATCHES ====="
+            node ./build/commands/scripts/sync.ts --no-history
+
+            if ($LASTEXITCODE -ne 0) {
+              throw "Falló la aplicación de los parches de Brave"
             }
 
             Write-Host "===== FINAL DISK SPACE ====="
