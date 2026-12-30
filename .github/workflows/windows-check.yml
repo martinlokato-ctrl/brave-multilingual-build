@@ -1,22 +1,14 @@
 
-name: Prepare Brave Source
+name: Inspect Brave Core
 
 on:
   workflow_dispatch:
 
 jobs:
-  prepare:
+  inspect:
     runs-on: windows-2022
 
     steps:
-      - name: Check available disk
-        shell: pwsh
-        run: |
-          Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='D:'" |
-            ForEach-Object {
-              Write-Output "D: Free space: $([math]::Round($_.FreeSpace/1GB,2)) GB"
-            }
-
       - name: Install Node 26
         uses: actions/setup-node@v4
         with:
@@ -25,31 +17,38 @@ jobs:
       - name: Install pnpm
         shell: pwsh
         run: |
-          npm install --global pnpm@latest
+          npm install --global --allow-scripts=pnpm@latest
           node --version
-          npm --version
           pnpm --version
 
-      - name: Clone Brave repository
+      - name: Clone Brave Core
         shell: pwsh
         run: |
-          git clone --depth 1 https://github.com/brave/brave-browser.git D:\brave-browser
+          New-Item -ItemType Directory -Path "D:\brave-project\src" -Force | Out-Null
+          git clone --depth 1 https://github.com/brave/brave-core.git D:\brave-project\src\brave
           if ($LASTEXITCODE -ne 0) {
-            throw "Brave repository clone failed"
+            throw "Brave Core clone failed"
           }
 
-      - name: Inspect Brave configuration
+      - name: Inspect build configuration
         shell: pwsh
         run: |
-          Set-Location D:\brave-browser
+          Set-Location D:\brave-project\src\brave
 
-          Write-Output "=== BRAVE VERSION ==="
+          Write-Output "=== REPOSITORY VERSION ==="
           git log -1 --oneline
 
-          Write-Output "=== PACKAGE CONFIGURATION ==="
-          node -e "const p=require('./package.json'); console.log('Package manager:',p.packageManager); console.log('Init:',p.scripts?.init); console.log('Sync:',p.scripts?.sync); console.log('Build:',p.scripts?.build)"
+          Write-Output "=== PACKAGE SCRIPTS ==="
+          node -e "const p=require('./package.json'); console.log(JSON.stringify({name:p.name,version:p.version,scripts:p.scripts},null,2))"
 
-          Write-Output "=== CHECKOUT SIZE ==="
-          git count-objects -vH
+          Write-Output "=== BUILD ENTRY POINTS ==="
+          Get-ChildItem build\commands\scripts -ErrorAction SilentlyContinue |
+            Select-Object -ExpandProperty Name
 
-          Write-Output "PREPARATION COMPLETED"
+          Write-Output "=== DISK SPACE ==="
+          Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='D:'" |
+            ForEach-Object {
+              Write-Output "Free: $([math]::Round($_.FreeSpace/1GB,2)) GB"
+            }
+
+          Write-Output "INSPECTION COMPLETED"
