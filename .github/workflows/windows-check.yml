@@ -1,5 +1,5 @@
 
-name: Build Brave Multilingual Windows
+name: Build Brave Windows
 
 on:
   workflow_dispatch:
@@ -13,10 +13,10 @@ jobs:
     timeout-minutes: 360
 
     steps:
-      - name: Prepare Node.js
+      - name: Configure Node and pnpm
         uses: actions/setup-node@v4
         with:
-          node-version: '26.15.1'
+          node-version: 26.15.1
 
       - name: Install pnpm
         shell: pwsh
@@ -25,109 +25,82 @@ jobs:
           node --version
           pnpm --version
 
-      - name: Prepare Windows environment
+      - name: Configure Git and directories
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
+
           git config --global core.autocrlf false
-          git config --global core.filemode false
-          git config --global core.fscache true
-          git config --global core.preloadindex true
+          git config --global core.longpaths true
 
-          $env:DEPOT_TOOLS_WIN_TOOLCHAIN = "0"
-
-          Write-Host "===== COMPILER ====="
-          Get-Command cl.exe -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path "D:\brave-project\src" | Out-Null
+          New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE\brave-package" | Out-Null
 
           Write-Host "===== DISK SPACE ====="
           Get-PSDrive D
 
-          New-Item -ItemType Directory -Force D:\brave-project\src | Out-Null
-
-      - name: Clone Brave Core
-        shell: pwsh
-        run: |
-          git clone --depth 1 https://github.com/brave/brave-core.git D:\brave-project\src\brave
-
-          if ($LASTEXITCODE -ne 0) {
-            throw "No se pudo descargar Brave Core"
-          }
-
-      - name: Install dependencies and prepare repositories
+      - name: Download Brave Core
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
+
+          git clone --depth 1 https://github.com/brave/brave-core.git D:\brave-project\src\brave
 
           Set-Location D:\brave-project\src\brave
 
           Write-Host "===== BRAVE VERSION ====="
           node -p "require('./package.json').version"
 
-          Write-Host "===== INSTALL DEPENDENCIES ====="
+      - name: Install Brave dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          Set-Location D:\brave-project\src\brave
+
           pnpm install --frozen-lockfile --yes
 
           if ($LASTEXITCODE -ne 0) {
             throw "Falló la instalación de dependencias"
           }
 
-          Write-Host "===== FIX REPOSITORIES CONFIG ====="
-
-          $repoCfg = "D:\brave-project\src\brave\patches\.repositories.cfg"
-
-          if (!(Test-Path $repoCfg)) {
-            throw "No se encontró patches\.repositories.cfg"
-          }
-
-          $lines = Get-Content $repoCfg
-
-          $validLines = @(
-            $lines | Where-Object {
-              $line = $_.Trim()
-              $line -ne "" -and -not $line.StartsWith("#")
-            }
-          )
-
-          if ($validLines.Count -eq 0) {
-            throw "No hay rutas válidas en repositories.cfg"
-          }
-
-          foreach ($line in $validLines) {
-            if (!$line.StartsWith("//")) {
-              throw "Ruta inválida: $line"
-            }
-          }
-
-          [System.IO.File]::WriteAllLines(
-            $repoCfg,
-            [string[]]$validLines,
-            [System.Text.UTF8Encoding]::new($false)
-          )
-
-          Write-Host "===== CONFIG READY ====="
-
-      - name: Synchronize Chromium and apply Brave patches
+      - name: Fix repositories configuration
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          Start-Transcript -Path D:\build-brave.log -Force
+
+          $config = "D:\brave-project\src\brave\patches\.repositories.cfg"
+
+          if (Test-Path $config) {
+            $lines = Get-Content $config
+
+            $clean = $lines | Where-Object {
+              $_.Trim() -ne "" -and
+              -not $_.Trim().StartsWith("#")
+            }
+
+            Set-Content -Path $config -Value $clean -Encoding utf8
+          }
+
+          Write-Host "===== CONFIG READY ====="
+
+      - name: Sync Chromium and Brave
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          Set-Location D:\brave-project\src\brave
+
+          $log = "$env:GITHUB_WORKSPACE\build-brave.log"
+
+          Start-Transcript -Path $log -Force
 
           try {
-            Set-Location D:\brave-project\src\brave
-
-            $env:DEPOT_TOOLS_WIN_TOOLCHAIN = "0"
-
-            Write-Host "===== SYNCHRONIZE CHROMIUM ====="
-
             node ./build/commands/scripts/sync.ts --init --no-history
 
             if ($LASTEXITCODE -ne 0) {
-              throw "Falló la sincronización o aplicación de parches"
+              throw "Falló la sincronización de Chromium y Brave"
             }
-
-            Write-Host "===== SYNCHRONIZATION COMPLETED ====="
-            Get-PSDrive D
-
-            Write-Host "===== VERIFY CHROMIUM ====="
-            git -C D:\brave-project\src rev-parse HEAD
           }
           finally {
             Stop-Transcript
@@ -137,82 +110,74 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          Start-Transcript -Path D:\compile-brave.log -Force
+
+          Set-Location D:\brave-project\src\brave
+
+          $log = "$env:GITHUB_WORKSPACE\compile-brave.log"
+
+          Start-Transcript -Path $log -Force
 
           try {
-            Set-Location D:\brave-project\src\brave
+            Write-Host "===== GENERATING NINJA FILES ====="
 
-            Write-Host "===== RELEASE BUILD ====="
-            Write-Host "Official build disabled to avoid private Brave credentials."
-
-            $env:DEPOT_TOOLS_WIN_TOOLCHAIN = "0"
-
-            pnpm run build Release --gn=is_official_build=false
+            pnpm run build Release --gn is_official_build:false
 
             if ($LASTEXITCODE -ne 0) {
               throw "La compilación de Brave falló"
             }
 
-            Write-Host "===== COMPILATION COMPLETED ====="
-            Get-PSDrive D
-
-            Write-Host "===== SEARCH BUILD OUTPUT ====="
-
-            Get-ChildItem D:\brave-project\src\out -Directory |
-              Select-Object FullName
-
+            Write-Host "===== COMPILATION FINISHED ====="
           }
           finally {
             Stop-Transcript
           }
 
-      - name: Collect Windows installation packages
+      - name: Collect build files
         if: always()
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Continue"
+
           $outRoot = "D:\brave-project\src\out"
-          $stage = "D:\brave-package"
+          $package = "$env:GITHUB_WORKSPACE\brave-package"
 
-          New-Item -ItemType Directory -Force $stage | Out-Null
-
-          if (Test-Path $outRoot) {
-
-            $files = @(
-              Get-ChildItem $outRoot -Recurse -File -ErrorAction SilentlyContinue |
-                Where-Object {
-                  $_.Name -match '(?i)(^brave.*\.zip$|^chrome\.7z$|mini_installer\.exe$|setup.*\.exe$|.*setup\.exe$)'
-                }
-            )
-
-            foreach ($file in $files) {
-              $destination = Join-Path $stage $file.Name
-
-              if (Test-Path $destination) {
-                $destination = Join-Path $stage ("{0}_{1}" -f $file.Directory.Name, $file.Name)
-              }
-
-              Copy-Item $file.FullName $destination -Force
-            }
-
-            $files |
-              Select-Object FullName, Length |
-              Format-Table -AutoSize |
-              Out-String |
-              Set-Content (Join-Path $stage "build-summary.txt")
-          }
+          New-Item -ItemType Directory -Force -Path $package | Out-Null
 
           Write-Host "===== COLLECTED FILES ====="
-          Get-ChildItem $stage -Recurse -File |
-            Select-Object Name, Length
 
-      - name: Upload Brave build artifacts
+          if (Test-Path $outRoot) {
+            $files = Get-ChildItem $outRoot -Recurse -File |
+              Where-Object {
+                $_.Name -match "^(brave.*\.exe|.*setup.*\.exe|mini_installer\.exe|chrome\.7z|.*brave.*\.zip)$"
+              }
+
+            foreach ($file in $files) {
+              $destination = Join-Path $package $file.Name
+              Copy-Item $file.FullName $destination -Force
+              Write-Host "$($file.FullName) -> $destination"
+            }
+          }
+
+          $summary = @"
+          Brave build collection
+          Date: $(Get-Date -Format "yyyy-MM-dd HH:mm:ss")
+          Output directory: $outRoot
+          "@
+
+          Set-Content "$package\build-summary.txt" $summary
+
+          Get-ChildItem $package -File |
+            Select-Object Name, Length |
+            Format-Table -AutoSize
+
+      - name: Upload build results and logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: brave-multilingual-windows-build
+          name: brave-windows-build
           path: |
-            D:\brave-package\**
-            D:\build-brave.log
-            D:\compile-brave.log
+            brave-package/**
+            build-brave.log
+            compile-brave.log
           if-no-files-found: warn
           retention-days: 7
