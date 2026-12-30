@@ -1,73 +1,55 @@
-name: Test 100 GB Build Storage
+
+name: Prepare Brave Source
 
 on:
   workflow_dispatch:
 
 jobs:
-  storage-test:
+  prepare:
     runs-on: windows-2022
 
     steps:
-      - name: Write and verify 100 GB
+      - name: Check available disk
         shell: pwsh
         run: |
-          $path = "D:\brave-storage-test"
-          $file = "$path\test.bin"
-          New-Item -ItemType Directory -Path $path -Force | Out-Null
-
-          try {
-            Write-Output "=== INITIAL SPACE ==="
-            Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='D:'" |
-              ForEach-Object {
-                Write-Output "Free: $([math]::Round($_.FreeSpace/1GB,2)) GB"
-              }
-
-            Write-Output "=== PREPARING DATA ==="
-            $buffer = New-Object byte[] (1MB)
-            [System.Security.Cryptography.RandomNumberGenerator]::Fill($buffer)
-
-            $stream = [System.IO.FileStream]::new(
-              $file,
-              [System.IO.FileMode]::Create,
-              [System.IO.FileAccess]::Write,
-              [System.IO.FileShare]::None,
-              1MB,
-              [System.IO.FileOptions]::WriteThrough
-            )
-
-            try {
-              Write-Output "=== WRITING 100 GB ==="
-              for ($i = 0; $i -lt 102400; $i++) {
-                $stream.Write($buffer, 0, $buffer.Length)
-                if (($i + 1) % 10240 -eq 0) {
-                  Write-Output "Written: $([math]::Round(($i+1)/1024)) GB"
-                }
-              }
-              $stream.Flush($true)
-            }
-            finally {
-              $stream.Dispose()
-            }
-
-            Write-Output "=== VERIFYING FILE ==="
-            $item = Get-Item $file
-            Write-Output "File size: $($item.Length) bytes"
-            Write-Output "Expected: 107374182400 bytes"
-
-            if ($item.Length -ne 107374182400) {
-              throw "File size verification failed"
-            }
-
-            Write-Output "100 GB WRITE AND VERIFICATION SUCCESSFUL"
-          }
-          finally {
-            Remove-Item $path -Recurse -Force -ErrorAction SilentlyContinue
-          }
-
-          Write-Output "=== FINAL FREE SPACE ==="
           Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='D:'" |
             ForEach-Object {
-              Write-Output "Free: $([math]::Round($_.FreeSpace/1GB,2)) GB"
+              Write-Output "D: Free space: $([math]::Round($_.FreeSpace/1GB,2)) GB"
             }
 
-          Write-Output "TEST COMPLETED"
+      - name: Install Node 26
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+
+      - name: Install pnpm
+        shell: pwsh
+        run: |
+          npm install --global pnpm@latest
+          node --version
+          npm --version
+          pnpm --version
+
+      - name: Clone Brave repository
+        shell: pwsh
+        run: |
+          git clone --depth 1 https://github.com/brave/brave-browser.git D:\brave-browser
+          if ($LASTEXITCODE -ne 0) {
+            throw "Brave repository clone failed"
+          }
+
+      - name: Inspect Brave configuration
+        shell: pwsh
+        run: |
+          Set-Location D:\brave-browser
+
+          Write-Output "=== BRAVE VERSION ==="
+          git log -1 --oneline
+
+          Write-Output "=== PACKAGE CONFIGURATION ==="
+          node -e "const p=require('./package.json'); console.log('Package manager:',p.packageManager); console.log('Init:',p.scripts?.init); console.log('Sync:',p.scripts?.sync); console.log('Build:',p.scripts?.build)"
+
+          Write-Output "=== CHECKOUT SIZE ==="
+          git count-objects -vH
+
+          Write-Output "PREPARATION COMPLETED"
