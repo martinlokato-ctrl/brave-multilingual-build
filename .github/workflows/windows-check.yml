@@ -1,5 +1,5 @@
 
-name: Inspect Brave Initialization
+name: Inspect Chromium Revision
 
 on:
   workflow_dispatch:
@@ -14,32 +14,31 @@ jobs:
         with:
           node-version: 26
 
-      - name: Install pnpm
-        shell: pwsh
-        run: |
-          npm install --global pnpm@12.31.0 --allow-scripts=pnpm
-          pnpm --version
-
       - name: Clone Brave Core
         shell: pwsh
         run: |
-          git clone --depth 1 https://github.com/brave/brave-core.git D:\brave-core
+          New-Item -ItemType Directory -Path "D:\brave-project\src" -Force | Out-Null
+          git clone --depth 1 https://github.com/brave/brave-core.git D:\brave-project\src\brave
 
-      - name: Inspect initialization scripts
+      - name: Inspect Chromium configuration
         shell: pwsh
         run: |
-          Set-Location D:\brave-core
+          Set-Location D:\brave-project\src\brave
 
-          Write-Output "=== DEV PREINSTALL ==="
-          Get-Content build\commands\scripts\devPreinstall.ts -TotalCount 220
+          Write-Output "=== PACKAGE CONFIGURATION ==="
+          node -e "const p=require('./package.json'); console.log(JSON.stringify(p.config,null,2))"
 
-          Write-Output "=== SYNC INITIALIZATION ==="
-          Get-Content build\commands\scripts\sync.ts -TotalCount 260
+          Write-Output "=== CHROMIUM REFERENCES ==="
+          Select-String -Path "build\lib\config.ts","build\lib\syncUtils.ts","package.json" -Pattern "chromium|chrome|syncChromium|no-history" -Context 2,3
 
-          Write-Output "=== GCLIENT CONFIGURATION ==="
-          Get-Content .gitmodules -ErrorAction SilentlyContinue
+          Write-Output "=== WINDOWS BUILD REQUIREMENTS ==="
+          Write-Output "Node: $((node --version))"
+          Write-Output "Architecture: $env:PROCESSOR_ARCHITECTURE"
 
-          Write-Output "=== BRAVE VERSION ==="
-          Get-Content package.json | Select-String '"version"'
+          Write-Output "=== AVAILABLE STORAGE ==="
+          Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='D:'" |
+            ForEach-Object {
+              Write-Output "Free: $([math]::Round($_.FreeSpace/1GB,2)) GB"
+            }
 
           Write-Output "INSPECTION COMPLETED"
